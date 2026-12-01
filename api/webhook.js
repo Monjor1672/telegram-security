@@ -13,21 +13,13 @@ const ALLOWED_GROUPS = [-1001651594619, -1002497459008];
 global.userMessagesStore = global.userMessagesStore || {};
 global.lastBotMessageId = global.lastBotMessageId || {};
 
-// ছবি থেকে সঠিক QR কোড স্ক্যান করার উন্নত ও নির্ভুল ফাংশন (False Positive এড়ানোর জন্য)
+// ছবি থেকে শুধু প্রকৃত QR কোড স্ক্যান করার ফাংশন (সাধারণ ছবি ও স্ক্রিনশট সুরক্ষিত রাখতে)
 async function isQRCodeImage(fileId) {
     try {
         const fileLink = await bot.getFileLink(fileId);
         const response = await axios.get(fileLink, { responseType: 'arraybuffer' });
-        
-        const image = await Jimp.read(Buffer.from(response.data));
-        
-        // বড় ছবি হলে সাইজ রিসাইজ করা
-        if (image.bitmap.width > 800) {
-            image.resize(800, Jimp.AUTO);
-        }
 
-        // কালার ইমব্যালেন্স বা সাধারণ UI বক্সকে QR ধরা এড়াতে গ্রে-স্কেল ও কন্ট্রাস্ট
-        image.grayscale().contrast(0.2);
+        const image = await Jimp.read(Buffer.from(response.data));
 
         const imageData = {
             data: new Uint8ClampedArray(image.bitmap.data),
@@ -35,19 +27,23 @@ async function isQRCodeImage(fileId) {
             height: image.bitmap.height
         };
 
-        // inversionAttempts বন্ধ রেখে নিখুঁত স্ক্যান নিশ্চিত করা
         const code = jsQR(imageData.data, imageData.width, imageData.height, {
             inversionAttempts: "dontInvert"
         });
 
-        return code !== null;
+        // প্রকৃত QR কোড হলে তবেই true রিটার্ন করবে
+        if (code && typeof code.data === 'string' && code.data.trim().length > 0) {
+            return true;
+        }
+
+        return false;
     } catch (e) {
         console.error('QR Scan Error:', e);
         return false;
     }
 }
 
-// আগের নোটিফিকেশন ডিলিট করে নতুন নোটিফিকেশন পাঠানোর ফাংশন
+// আগের শুধু বটের নোটিফিকেশন ডিলিট করে নতুন নোটিফিকেশন পাঠানোর ফাংশন
 async function sendSingleNotification(chatId, text) {
     try {
         if (global.lastBotMessageId[chatId]) {
@@ -59,15 +55,7 @@ async function sendSingleNotification(chatId, text) {
         const sentMsg = await bot.sendMessage(chatId, text, { parse_mode: 'Markdown' });
 
         if (sentMsg && sentMsg.message_id) {
-            const currentId = sentMsg.message_id;
-            global.lastBotMessageId[chatId] = currentId;
-
-            for (let i = 1; i <= 10; i++) {
-                const targetId = currentId - i;
-                if (targetId > 0) {
-                    bot.deleteMessage(chatId, targetId).catch(() => {});
-                }
-            }
+            global.lastBotMessageId[chatId] = sentMsg.message_id;
         }
     } catch (e) {
         console.error('Notification Error:', e);
@@ -109,7 +97,7 @@ module.exports = async (req, res) => {
                 }
             } catch (e) {}
 
-            // চ্যানেল থেকে বের হয়ে গেলে মেসেজ ডিলিট (ও চাইলে কিক)
+            // চ্যানেল থেকে বের হয়ে গেলে মেসেজ ডিলিট ও কিক
             const blockedByChannelGuard = await enforceChannelMembershipOnMessage(bot, msg);
             if (blockedByChannelGuard) return res.status(200).send('ok');
 
