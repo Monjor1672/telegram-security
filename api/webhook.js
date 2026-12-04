@@ -156,16 +156,10 @@ module.exports = async (req, res) => {
                 return res.status(200).send('ok');
             }
 
-            // টেক্সট মেসেজ ফিল্টার: স্প্যাম বট মেনশন এবং ১ ঘণ্টার ডুপ্লিকেট ফিল্টার
+            // টেক্সট মেসেজ ফিল্টার: স্প্যাম বট মেনশন (শুধু ডিলিট, কোনো নোটিফিকেশন নেই) এবং ১ ঘণ্টার ডুপ্লিকেট ফিল্টার
             if (msg.text) {
                 if (isSpamMentionMessage(msg.text)) {
-                    try {
-                        await bot.deleteMessage(chatId, msg.message_id);
-                        const spamAlert = `🚫 **স্প্যাম সতর্কতা:** **${fullName}**, গ্রুপে অননুমোদিত বট মেনশন বা স্প্যাম বার্তা দেওয়া নিষেধ—তাই মেসেজটি মুছে ফেলা হয়েছে।`;
-                        await sendSingleNotification(chatId, spamAlert);
-                    } catch (e) {
-                        console.error('Spam Delete Error:', e);
-                    }
+                    await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
                     return res.status(200).send('ok');
                 }
 
