@@ -13,6 +13,40 @@ const ALLOWED_GROUPS = [-1001651594619, -1002497459008];
 global.userMessagesStore = global.userMessagesStore || {};
 global.lastBotMessageId = global.lastBotMessageId || {};
 
+// স্প্যাম বা বট মেনশন যাচাই করার ফাংশন
+function isSpamMentionMessage(text) {
+    if (!text || typeof text !== 'string') return false;
+    const normalized = text.trim();
+
+    // মেসেজে @username থাকলে
+    const mentions = normalized.match(/@[a-zA-Z0-9_]{3,}/g) || [];
+    if (mentions.length > 0) {
+        // বটের ইউজারনেম (_bot দিয়ে শেষ হওয়া) মেনশন করলে সাথে সাথে স্প্যাম
+        const hasBotMention = mentions.some(u => u.toLowerCase().endsWith('_bot'));
+        if (hasBotMention) {
+            return true;
+        }
+
+        // পরিচিত স্প্যাম বাক্যাংশের সাথে @username থাকলে
+        const spamPhrases = [
+            'works great',
+            'checked it myself',
+            'has anyone seen',
+            'dm me',
+            'contact support',
+            'free airdrop',
+            'claim reward'
+        ];
+        const lowerText = normalized.toLowerCase();
+        const hasSpamPhrase = spamPhrases.some(phrase => lowerText.includes(phrase));
+        if (hasSpamPhrase) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // ছবি থেকে শুধু প্রকৃত QR কোড স্ক্যান করার ফাংশন (সাধারণ ছবি ও স্ক্রিনশট সুরক্ষিত রাখতে)
 async function isQRCodeImage(fileId) {
     try {
@@ -31,7 +65,6 @@ async function isQRCodeImage(fileId) {
             inversionAttempts: "dontInvert"
         });
 
-        // প্রকৃত QR কোড হলে তবেই true রিটার্ন করবে
         if (code && typeof code.data === 'string' && code.data.trim().length > 0) {
             return true;
         }
@@ -123,8 +156,19 @@ module.exports = async (req, res) => {
                 return res.status(200).send('ok');
             }
 
-            // ১ ঘণ্টার ডুপ্লিকেট টেক্সট ফিল্টার ও মিউট
+            // টেক্সট মেসেজ ফিল্টার: স্প্যাম বট মেনশন এবং ১ ঘণ্টার ডুপ্লিকেট ফিল্টার
             if (msg.text) {
+                if (isSpamMentionMessage(msg.text)) {
+                    try {
+                        await bot.deleteMessage(chatId, msg.message_id);
+                        const spamAlert = `🚫 **স্প্যাম সতর্কতা:** **${fullName}**, গ্রুপে অননুমোদিত বট মেনশন বা স্প্যাম বার্তা দেওয়া নিষেধ—তাই মেসেজটি মুছে ফেলা হয়েছে।`;
+                        await sendSingleNotification(chatId, spamAlert);
+                    } catch (e) {
+                        console.error('Spam Delete Error:', e);
+                    }
+                    return res.status(200).send('ok');
+                }
+
                 const text = msg.text.trim().toLowerCase();
 
                 if (!global.userMessagesStore[key]) {
