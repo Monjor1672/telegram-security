@@ -21,8 +21,8 @@ function isSpamMentionMessage(text) {
     // মেসেজে @username থাকলে
     const mentions = normalized.match(/@[a-zA-Z0-9_]{3,}/g) || [];
     if (mentions.length > 0) {
-        // বটের ইউজারনেম (_bot দিয়ে শেষ হওয়া) মেনশন করলে সাথে সাথে স্প্যাম
-        const hasBotMention = mentions.some(u => u.toLowerCase().endsWith('_bot'));
+        // বটের ইউজারনেম (bot দিয়ে শেষ হওয়া, যেমন _bot বা Bot) মেনশন করলে সাথে সাথে স্প্যাম
+        const hasBotMention = mentions.some(u => u.toLowerCase().endsWith('bot'));
         if (hasBotMention) {
             return true;
         }
@@ -134,6 +134,13 @@ module.exports = async (req, res) => {
             const blockedByChannelGuard = await enforceChannelMembershipOnMessage(bot, msg);
             if (blockedByChannelGuard) return res.status(200).send('ok');
 
+            // টেক্সট বা ক্যাপশনে বট মেনশন / স্প্যাম থাকলে সাথে সাথে ডিলিট (কোনো নোটিফিকেশন নেই)
+            const messageContent = msg.text || msg.caption || '';
+            if (messageContent && isSpamMentionMessage(messageContent)) {
+                await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
+                return res.status(200).send('ok');
+            }
+
             const key = `${chatId}_${userId}`;
             const currentTime = Math.floor(Date.now() / 1000);
 
@@ -156,13 +163,8 @@ module.exports = async (req, res) => {
                 return res.status(200).send('ok');
             }
 
-            // টেক্সট মেসেজ ফিল্টার: স্প্যাম বট মেনশন (শুধু ডিলিট, কোনো নোটিফিকেশন নেই) এবং ১ ঘণ্টার ডুপ্লিকেট ফিল্টার
+            // ১ ঘণ্টার ডুপ্লিকেট টেক্সট ফিল্টার ও মিউট
             if (msg.text) {
-                if (isSpamMentionMessage(msg.text)) {
-                    await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
-                    return res.status(200).send('ok');
-                }
-
                 const text = msg.text.trim().toLowerCase();
 
                 if (!global.userMessagesStore[key]) {
